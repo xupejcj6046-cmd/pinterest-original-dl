@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<title>Pinterest 原圖下載</title>
+<style>
+  body { margin: 0; width: 340px; font: 13px/1.5 "Microsoft JhengHei", "Noto Sans TC", sans-serif; color: #222; background: #fff; }
+  header { padding: 10px 12px; border-bottom: 1px solid #ddd; font-weight: bold; }
+  section { padding: 8px 12px; }
+  label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .thumbs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 6px; }
+  .thumbs a { display: block; text-decoration: none; color: #666; font-size: 11px; text-align: center; cursor: pointer; }
+  .thumbs img, .thumbs .noimg { display: block; width: 58px; height: 58px; object-fit: cover; border: 1px solid #ddd; border-radius: 3px; background: #f2f2f2; margin: 0 auto; }
+  .thumbs .noimg { font-size: 10px; line-height: 58px; overflow: hidden; }
+  .thumbs .bad img, .thumbs .bad .noimg { border-color: #c22; }
+  .muted { color: #666; }
+  .bad { color: #c22; }
+  button { font: inherit; padding: 4px 10px; border: 1px solid #aaa; border-radius: 3px; background: #f4f4f4; cursor: pointer; }
+  button:hover { background: #e8e8e8; }
+  footer { padding: 8px 12px 12px; border-top: 1px solid #ddd; display: flex; justify-content: space-between; align-items: center; }
+</style>
+</head>
+<body>
+<header>Pinterest 原圖下載</header>
+<section>
+  <label><input type="checkbox" id="enabled"> 按愛心／儲存時順便下載</label>
+  <div class="muted">存到：下載資料夾\Pinterest備份\</div>
+</section>
+<section>
+  <div>總共存了 <b id="total">0</b> 張，最近 10 筆（點縮圖開 pin 頁）：</div>
+  <div id="recent" class="thumbs"></div>
+  <div id="empty" class="muted">還沒有紀錄</div>
+</section>
+<section>
+  <button id="export" type="button">匯出原出處清單</button>
+  <div class="muted">在 Pinterest備份 資料夾存「原出處清單.html」（縮圖畫廊，用瀏覽器開）和「原出處清單.csv」（Excel），每次匯出覆蓋同一個檔。目前 <b id="srcCount">0</b> 個 pin，<b id="srcHas">0</b> 個有原出處。</div>
+</section>
+<footer>
+  <span id="msg" class="muted"></span>
+  <button id="clear" type="button">清除已存紀錄</button>
+</footer>
+<script src="lib.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

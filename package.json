@@ -1,0 +1,15 @@
+{
+  "name": "pinterest-original-dl",
+  "version": "1.3.0",
+  "private": true,
+  "description": "Chrome 擴充：在 Pinterest 按愛心或儲存時，順便存原畫質圖並記下原出處",
+  "license": "MIT",
+  "scripts": {
+    "test:unit": "node 測試/單元.js",
+    "test:e2e": "node 測試/實測.js",
+    "test": "node 測試/單元.js && node 測試/實測.js"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}
