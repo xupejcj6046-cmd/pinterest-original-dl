@@ -73,6 +73,10 @@ npm run test:e2e   # 無頭 Chrome 載入擴充，Pinterest 和 i.pinimg.com 指
 
 `test:e2e` 需要本機裝了 Chrome；下載存到暫存資料夾，不會碰你真實的下載資料夾。
 
+## 贊助
+
+覺得好用的話，可以到 [Ko-fi 請我喝杯咖啡](https://ko-fi.com/azucatcom)。不贊助也能使用全部功能。
+
 ## 免責與授權
 
 - 這是個人工具，與 Pinterest 無關，也未獲其認可。「Pinterest」是 Pinterest, Inc. 的商標。
