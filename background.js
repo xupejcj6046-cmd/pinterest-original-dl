@@ -68,7 +68,16 @@ const handleSave = serial(async (msg, sender) => {
   const pinId = String(msg.pinId || '');
   if (!PDL.isPinId(pinId)) return { status: 'fail', text: '沒存到：找不到 pin 編號' };
   const key = 'pin:' + pinId;
-  const rec = (await getL(key))[key];
+  let rec = (await getL(key))[key];
+  // 背景服務重新啟動時可能漏掉完成事件。再次操作時只核對這個 pin。
+  for (const file of Object.values(rec?.files || {})) {
+    if (file.downloadId == null) continue;
+    const [item] = await chrome.downloads.search({ id: file.downloadId }).catch(() => []);
+    if (item && ['complete', 'interrupted'].includes(item.state)) {
+      await finishLate({ id: file.downloadId, state: { current: item.state } });
+    }
+  }
+  rec = (await getL(key))[key];
   // 舊版（1.0.0）紀錄沒有 files，一律當整個存過
   const source = typeof msg.source === 'string' ? PDL.cleanSource(msg.source) : '';
   if (rec && (!rec.files || rec.complete)) {
@@ -98,8 +107,8 @@ const handleSave = serial(async (msg, sender) => {
     try {
       id = await chrome.downloads.download({ url: picked.url, filename: `${SUBDIR}/${name}`, conflictAction: 'uniquify', saveAs: false });
     } catch (e) { res.failed++; res.reason = '開始下載失敗'; continue; }
-    files[it.key] = { file: name, size: picked.size };
-    await save({ ['dl:' + id]: { pinId, key: it.key } });
+    files[it.key] = { file: name, size: picked.size, downloadId: id };
+    await save({ ['dl:' + id]: { pinId, key: it.key, tracked: true, source, index: it.index, url: picked.url, cover: isVideo } });
     const st = await waitDownload(id, DL_WAIT_MS);
     if (st === 'interrupted') {
       delete files[it.key];
@@ -119,41 +128,69 @@ const handleSave = serial(async (msg, sender) => {
       } catch (e) { /* 拿不到就用原本的檔名 */ }
       files[it.key] = { file: saved, size: picked.size };
     }
-    // timeout：還在下載就先算存到，之後中斷的話由下面的 onChanged 收尾
+    // 逾時只保留待核對的編號，直到確認完成才計數和匯出。
+    if (st === 'timeout') continue;
     res.saved.push(picked.size);
     got.push({ file: saved, size: picked.size, index: it.index, url: picked.url, path });
     if (!first) { first = saved; firstUrl = picked.url; }
   }
-  const allDone = complete && Object.keys(files).length >= p.found && res.failed === 0 &&
+  const pending = Object.values(files).filter(f => f.downloadId != null).length;
+  const allDone = !pending && complete && Object.keys(files).length >= p.found && res.failed === 0 &&
     p.todo.every((it) => files[it.key]);
   await setL({ [key]: { pinId, files, complete: allDone, found: p.found, at: Date.now() } });
   if (got.length || source) await updateLog(pinId, source, got);
   if (res.saved.length) await addRecent({ pinId, pinUrl: `https://www.pinterest.com/pin/${pinId}/`, file: first, thumb: PDL.thumbUrl(firstUrl), count: res.saved.length, size: res.saved[0], cover: isVideo, at: Date.now() }, res.saved.length);
   else if (!Object.keys(files).length) await chrome.storage.local.remove(key);
+  if (pending) return {status: 'pending', text: '仍有 ' + pending + ' 張等待下載結果，完成後才計入已存紀錄' + (res.failed ? '，另有 ' + res.failed + ' 張失敗' : '')};
   const text = PDL.summary(res);
   return { status: res.saved.length ? 'saved' : (res.failed ? 'fail' : 'dup'), text };
 });
 
-// 等太久才中斷的下載：把那張從紀錄拿掉，下次按會補
-chrome.downloads.onChanged.addListener(serial(async (d) => {
-  if (!d.state || (d.state.current !== 'interrupted' && d.state.current !== 'complete')) return;
+// 延遲事件與一般儲存共用佇列。只有相同下載編號可以更新該筆圖片。
+async function finishLate(d) {
+  if (!['interrupted', 'complete'].includes(d.state?.current)) return;
   const dk = 'dl:' + d.id;
   const v = (await getL(dk))[dk];
   if (!v) return;
-  await chrome.storage.local.remove(dk);
-  if (d.state.current === 'complete') return;
   const pinId = typeof v === 'string' ? v : v.pinId;
   const key = 'pin:' + pinId;
   const rec = (await getL(key))[key];
-  if (rec && rec.files && v.key) {
-    if (rec.files[v.key]) await updateLog(pinId, '', null, rec.files[v.key].file);
+  const file = rec?.files?.[v.key];
+  const forget = () => chrome.storage.local.remove(dk);
+  if (!rec || (v.tracked && file?.downloadId !== d.id) ||
+      (file?.downloadId != null && file.downloadId !== d.id)) return forget();
+  if (!v.tracked) {
+    // 舊版逾時先計入已存，只有中斷才須扣回。
+    if (d.state.current === 'complete' || (v.key && !file) || (!v.key && rec.files)) return forget();
+    if (file) await updateLog(pinId, '', null, file.file);
+    const { recent = [], total = 0 } = await getL(['recent', 'total']);
+    await setL({ recent: recent.map(r => r.pinId === pinId ? {...r, failed:true} : r), total: Math.max(0, total - 1) });
+  }
+  if (d.state.current === 'complete') {
+    const [info] = await chrome.downloads.search({id:d.id}).catch(()=>[]);
+    const path = info?.filename || d.filename?.current;
+    if (!path) return;
+    const saved = path.split(/[\\/]/).pop();
+    const srcKey = 'src:' + pinId;
+    const state = await getL([srcKey, 'recent', 'total']);
+    const log = state[srcKey] || { pinId, pinUrl:'https://www.pinterest.com/pin/'+pinId+'/', files:[] };
+    if (!log.source) log.source = v.source || '';
+    log.files = log.files.filter(f=>f.file !== saved);
+    log.files.push({file:saved, size:file.size, index:v.index, url:v.url, path});
+    log.files.sort((a,b)=>(a.index||0)-(b.index||0));
+    log.at = Date.now();
+    rec.files[v.key] = {file:saved, size:file.size};
+    const entry = {pinId, pinUrl:log.pinUrl, file:saved, thumb:PDL.thumbUrl(v.url), count:1, size:file.size, cover:v.cover, at:log.at};
+    const recent = [entry,...(state.recent || []).filter(r=>r.pinId!==pinId)].slice(0,RECENT_MAX);
+    await setL({[key]:rec,[srcKey]:log,recent,total:(state.total||0)+1});
+  } else if (rec.files && v.key) {
     delete rec.files[v.key];
     rec.complete = false;
-    if (Object.keys(rec.files).length) await setL({ [key]: rec }); else await chrome.storage.local.remove(key);
+    if (Object.keys(rec.files).length) await setL({[key]:rec}); else await chrome.storage.local.remove(key);
   } else await chrome.storage.local.remove(key);
-  const { recent = [], total = 0 } = await getL(['recent', 'total']);
-  await setL({ recent: recent.map((r) => (r.pinId === pinId ? Object.assign({}, r, { failed: true }) : r)), total: Math.max(0, total - 1) });
-}));
+  await forget();
+}
+chrome.downloads.onChanged.addListener(serial(finishLate));
 
 const clearAll = serial(async () => {
   const all = await getL(null);
