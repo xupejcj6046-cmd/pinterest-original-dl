@@ -93,6 +93,56 @@ $('export').addEventListener('click', async () => {
   }
 });
 
+// 新版：開關、目前版本、查到的新版或上次查不到的原因
+async function renderUpdate() {
+  const U = PDLUpdate;
+  const got = await chrome.storage.local.get([U.STATE_KEY, U.ENABLED_KEY]);
+  const state = got[U.STATE_KEY] || {};
+  const current = chrome.runtime.getManifest().version;
+  const enabled = got[U.ENABLED_KEY] !== false;
+  $('updateEnabled').checked = enabled;
+  $('updateNow').disabled = !enabled || U.isPending(state);
+  const next = enabled ? U.newerRelease(state, current) : null;
+  const note = $('updateNote');
+  note.hidden = !next;
+  note.textContent = '';
+  if (next) {
+    const a = document.createElement('a');
+    a.href = next.url;
+    a.textContent = '開啟下載頁';
+    a.addEventListener('click', (e) => { e.preventDefault(); chrome.tabs.create({ url: next.url }); });
+    note.append(`有新版 ${next.version}：`, a);
+  }
+  let info = `目前版本 ${current}。`;
+  if (!enabled) info += '已關閉查新版。';
+  else if (U.isPending(state)) info += '正在查…';
+  else if (state.lastCheck && !next) {
+    if (state.lastError) info += `上次查不到：${state.lastError}`;
+    else if (state.latestTag) info += '已經是最新版。';
+  }
+  $('updateInfo').textContent = info;
+}
+
+// 背景查完時跟著更新
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (PDLUpdate.STATE_KEY in changes || PDLUpdate.ENABLED_KEY in changes)) renderUpdate();
+});
+
+$('updateEnabled').addEventListener('change', async (e) => {
+  await chrome.storage.local.set({ [PDLUpdate.ENABLED_KEY]: e.target.checked });
+  renderUpdate();
+});
+
+$('updateNow').addEventListener('click', async () => {
+  const b = $('updateNow');
+  b.disabled = true;
+  b.textContent = '查詢中…';
+  try { await PDLUpdate.checkNow({ storage: chrome.storage.local }); } finally {
+    b.textContent = '現在檢查';
+    renderUpdate();
+  }
+});
+
 $('enabled').addEventListener('change', async (e) => {
   await chrome.storage.local.set({ enabled: e.target.checked });
   $('msg').textContent = e.target.checked ? '已開啟' : '已暫停';
@@ -106,3 +156,4 @@ $('clear').addEventListener('click', async () => {
 });
 
 render();
+renderUpdate();

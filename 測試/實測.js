@@ -124,6 +124,8 @@ function closeupPage(id, imgs, pressed, source) {
 const log = [];
 const SEARCH_HOSTS = ['saucenao.com', 'lens.google.com', 'ascii2d.net']; // 畫廊「找原圖」送出去的請求，指到本機假伺服器收下，不真的連出去
 const searchLog = [];
+// 假的 GitHub：查新版的回應，測試中途換內容；hang 是一直不回（測逾時）
+let ghReply = { status: 200, body: { tag_name: 'v' + require(path.join(__dirname, '..', 'manifest.json')).version } };
 function startServer() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pdl-cert-'));
   const openssl = fs.existsSync('C:/Program Files/Git/usr/bin/openssl.exe') ? 'C:/Program Files/Git/usr/bin/openssl.exe' : 'openssl';
@@ -133,6 +135,11 @@ function startServer() {
     const host = (req.headers.host || '').replace(/:\d+$/, '');
     const url = req.url.split('?')[0];
     log.push({ host, method: req.method, url, cookie: req.headers.cookie || '', t: Date.now() });
+    if (host === 'api.github.com') {
+      if (ghReply.hang) return; // 不回，讓擴充自己逾時
+      res.writeHead(ghReply.status, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify(ghReply.body));
+    }
     if (SEARCH_HOSTS.includes(host)) {
       const parts = [];
       req.on('data', (c) => parts.push(c));
@@ -171,7 +178,7 @@ const heads = (since) => log.filter((l) => l.t >= since && l.host === 'i.pinimg.
     channel: 'chrome', headless: true, viewport: { width: 1400, height: 900 }, acceptDownloads: true,
     ignoreDefaultArgs: ['--disable-extensions'],
     args: ['--enable-unsafe-extension-debugging', '--ignore-certificate-errors',
-      `--host-resolver-rules=MAP www.pinterest.com 127.0.0.1:${port}, MAP jp.pinterest.com 127.0.0.1:${port}, MAP i.pinimg.com 127.0.0.1:${port}, MAP saucenao.com 127.0.0.1:${port}, MAP lens.google.com 127.0.0.1:${port}, MAP ascii2d.net 127.0.0.1:${port}`],
+      `--host-resolver-rules=MAP www.pinterest.com 127.0.0.1:${port}, MAP jp.pinterest.com 127.0.0.1:${port}, MAP i.pinimg.com 127.0.0.1:${port}, MAP saucenao.com 127.0.0.1:${port}, MAP lens.google.com 127.0.0.1:${port}, MAP ascii2d.net 127.0.0.1:${port}, MAP api.github.com 127.0.0.1:${port}`],
   });
   const cdp = await ctx.browser().newBrowserCDPSession();
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' }); // 照 Preferences 的下載資料夾存，不被 Playwright 攔走
@@ -457,9 +464,51 @@ const heads = (since) => log.filter((l) => l.t >= since && l.host === 'i.pinimg.
   await click('#c111 .save');
   ok('清除後同一張可以再存（檔名自動加編號，不蓋掉舊檔）', await waitFile(`pinterest_111_${H.p111} (1).png`), files().join(','));
 
+  // 15b. 查新版（api.github.com 也指到本機假伺服器）
+  const ghLog = () => log.filter((l) => l.host === 'api.github.com');
+  const boot = await getL(['updateCheck']);
+  ok('查新版：背景開機自己查一次，同一版不提示', boot.updateCheck && boot.updateCheck.lastCheck > 0 && boot.updateCheck.lastError === null && /^v/.test(boot.updateCheck.latestTag || ''), JSON.stringify(boot));
+  ok('查新版：一天內只查那一次', ghLog().length === 1, String(ghLog().length));
+  ok('查新版：只問這個倉庫的最新 Release、不帶 cookie', ghLog().every((l) => l.method === 'GET' && l.url === '/repos/xupejcj6046-cmd/pinterest-original-dl/releases/latest' && !l.cookie), JSON.stringify(ghLog()));
+  const badge = () => evalSW(async () => ({ text: await chrome.action.getBadgeText({}), title: await chrome.action.getTitle({}) }));
+  ok('查新版：同一版時圖示沒有標記', (await badge()).text === '');
+  await pop.reload();
+  await pop.waitForSelector('#updateNow');
+  ok('查新版：小視窗預設開著、顯示已經是最新版', await pop.isChecked('#updateEnabled') && (await pop.textContent('#updateInfo')).includes('已經是最新版') && await pop.isHidden('#updateNote'), await pop.textContent('#updateInfo'));
+  const checkWith = async (reply, ms) => {
+    ghReply = reply;
+    await pop.click('#updateNow');
+    await pop.waitForFunction(() => !document.getElementById('updateNow').disabled, null, { timeout: ms || 8000 });
+    return pop.textContent('#updateBox');
+  };
+  let box = await checkWith({ status: 403, body: { message: 'API rate limit exceeded' } });
+  ok('查新版：GitHub 回 403 寫出原因', box.includes('HTTP 403'), box);
+  box = await checkWith({ status: 200, body: { tag_name: 'nightly' } });
+  ok('查新版：怪版本號不提示', box.includes('看不懂') && await pop.isHidden('#updateNote'), box);
+  const tt = Date.now();
+  box = await checkWith({ hang: true }, 9000);
+  ok('查新版：GitHub 不回應，約 5 秒放棄', box.includes('逾時') && Date.now() - tt < 8000, `${Date.now() - tt} ms ${box}`);
+  box = await checkWith({ status: 200, body: { tag_name: 'v9.9.9', html_url: 'https://evil.example/' } });
+  const href = await pop.getAttribute('#updateNote a', 'href');
+  ok('查新版：有新版時小視窗顯示版本號和下載頁', box.includes('有新版 9.9.9') && href === 'https://github.com/xupejcj6046-cmd/pinterest-original-dl/releases/tag/v9.9.9', `${href} ${box}`);
+  await sleep(500);
+  let b = await badge();
+  ok('查新版：有新版時圖示加「新」', b.text === '新' && b.title.includes('9.9.9'), JSON.stringify(b));
+  await pop.screenshot({ path: path.join(os.tmpdir(), 'pdl-shot-有新版-小視窗.png'), clip: await pop.evaluate(() => { const r = document.body.getBoundingClientRect(); return { x: 0, y: 0, width: Math.ceil(r.width), height: Math.ceil(r.height) }; }) });
+  await pop.uncheck('#updateEnabled');
+  await sleep(500);
+  b = await badge();
+  ok('查新版：關掉後標記和提示都收起來、不能按現在檢查', b.text === '' && await pop.isHidden('#updateNote') && await pop.isDisabled('#updateNow'), JSON.stringify(b));
+  await pop.check('#updateEnabled');
+  await evalSW(() => chrome.storage.local.set({ updateCheck: { lastCheck: Date.now(), startedAt: Date.now(), pending: false, latestTag: 'v8.8.8', lastError: null } }));
+  const live = await pop.waitForFunction(() => document.getElementById('updateNote').textContent.includes('8.8.8'), null, { timeout: 5000 }).then(() => true, () => false);
+  ok('查新版：小視窗開著時，背景查到新版會自己更新', live);
+  ok('查新版：沒動到下載開關', (await getL(['enabled'])).enabled !== false);
+  ghReply = { status: 200, body: { tag_name: 'v' + require(path.join(__dirname, '..', 'manifest.json')).version } };
+
   // 16. 只連允許的網域、HEAD 不帶 cookie、頁面沒有錯誤
   const hosts = [...new Set(log.map((l) => l.host).filter((h) => !SEARCH_HOSTS.includes(h)))]; // 搜尋網站是使用者在匯出畫廊自己按的，不是擴充連的
-  ok('只連到 pinterest.com 和 i.pinimg.com', hosts.every((h) => /(^|\.)pinterest\.com$/.test(h) || h === 'i.pinimg.com'), hosts.join(','));
+  ok('只連到 pinterest.com、i.pinimg.com 和查新版的 api.github.com', hosts.every((h) => /(^|\.)pinterest\.com$/.test(h) || h === 'i.pinimg.com' || h === 'api.github.com'), hosts.join(','));
   ok('問原圖在不在的請求不帶 cookie', log.filter((l) => l.method === 'HEAD').every((l) => !l.cookie));
   ok('頁面沒有程式錯誤', errors.length === 0, errors.join(' | '));
 

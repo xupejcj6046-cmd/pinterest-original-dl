@@ -1,6 +1,6 @@
 // 背景程式：收到頁面「使用者按了愛心／儲存」→ 每張圖先確認原圖在不在 → 一張一張下載 → 記下存過哪些。
-// 只連 i.pinimg.com；不讀 cookie、不呼叫 Pinterest API、不上傳任何東西。
-importScripts('lib.js');
+// 只連 i.pinimg.com（另外每天最多一次問 api.github.com 有沒有新版）；不讀 cookie、不呼叫 Pinterest API、不上傳任何東西。
+importScripts('lib.js', 'update.js');
 
 const SUBDIR = 'Pinterest備份';
 const RECENT_MAX = 10;
@@ -206,3 +206,23 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
   if (msg.type === 'pdl-clear' && sender && sender.id === chrome.runtime.id && String(sender.url || '').startsWith(chrome.runtime.getURL(''))) { clearAll().then(send); return true; }
   return false;
 });
+
+// ── 查新版：背景啟動時每天最多查一次 GitHub，有新版就在圖示加「新」──
+async function refreshBadge() {
+  const U = PDLUpdate;
+  const got = await chrome.storage.local.get([U.STATE_KEY, U.ENABLED_KEY]);
+  const next = got[U.ENABLED_KEY] === false ? null
+    : U.newerRelease(got[U.STATE_KEY], chrome.runtime.getManifest().version);
+  await chrome.action.setBadgeText({ text: next ? '新' : '' });
+  if (next) await chrome.action.setBadgeBackgroundColor({ color: '#b3261e' });
+  await chrome.action.setTitle({ title: next ? `Pinterest 原圖下載（有新版 ${next.version}）` : 'Pinterest 原圖下載' });
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (PDLUpdate.STATE_KEY in changes || PDLUpdate.ENABLED_KEY in changes)) refreshBadge().catch(() => {});
+});
+// 瀏覽器開啟時叫醒背景，才查得到；要做的事在下面兩行，每次背景啟動都會跑
+chrome.runtime.onStartup.addListener(() => {});
+
+refreshBadge().catch(() => {});
+PDLUpdate.maybeCheck({ storage: chrome.storage.local }).catch(() => {});

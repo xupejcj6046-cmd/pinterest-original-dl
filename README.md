@@ -2,13 +2,14 @@
 
 **在 Pinterest 按愛心或「儲存」時，順便把那張 pin 的原畫質圖存到電腦，並記下它的原出處。**
 
-Chrome 擴充（Manifest V3），不上架商店，用「載入未封裝項目」安裝。免費、沒有廣告、不上傳任何資料。
+Chrome 擴充（Manifest V3），不上架商店，用「載入未封裝項目」安裝。免費、沒有廣告、不上傳任何資料（每天會自動問 GitHub 一次有沒有新版，可以關）。
 
 *A Chrome (MV3) extension that saves the original-resolution image of a Pinterest pin when you press its heart or Save button, and records where the pin came from. Not affiliated with or endorsed by Pinterest. UI is in Traditional Chinese.*
 
 ## 功能
 
 - **按愛心或儲存就存原圖**：只認你自己按的愛心和儲存鈕（取消愛心、取消儲存不會下載）。縮圖網址換成 `originals`，先用 HEAD 問原圖在不在，沒有原圖就退回 736x、564x。
+- **有新版會說**：每天最多一次問 GitHub 這個倉庫有沒有新的 Release，有就在工具列圖示加紅色「新」，小視窗附下載頁；不會自動下載或安裝，小視窗可以關掉。
 - **多張圖的 pin 一次存全部張**：檔名 `pinterest_<pin編號>_<第幾張>_<原檔名>`；某張沒存到，下次再按只補缺的。
 - **影片 pin 只存封面**（影片本體不在允許的網域，不存）。
 - **記原出處**：pin 上有「前往網站」連結就記下來（例如 pixiv、X）。
@@ -43,11 +44,12 @@ Chrome 擴充（Manifest V3），不上架商店，用「載入未封裝項目�
 
 ## 它會碰到什麼（隱私）
 
-- 只在 `pinterest.com`（含 `jp.`、`tw.` 等子網域）頁面上看你按了什麼；擴充自己發出的請求只有 `i.pinimg.com`（確認原圖在不在、下載圖）。
+- 只在 `pinterest.com`（含 `jp.`、`tw.` 等子網域）頁面上看你按了什麼；擴充自己發出的請求只有 `i.pinimg.com`（確認原圖在不在、下載圖），和下一點的 GitHub 查新版。
 - 不讀 cookie、不呼叫 Pinterest API、不上傳任何東西。原出處只從當下頁面上已有的資料和連結拿。
+- 會連 GitHub 查新版：每天最多一次問 `api.github.com` 這個倉庫最新的 Release 版本號，不帶 cookie、不送任何紀錄或設定（GitHub 會看到一般連線都有的 IP 位址）。小視窗「每天查一次有沒有新版」取消勾選就不會再連。
 - 一次按只處理一個 pin（多張的存那個 pin 的全部張，一張一張慢慢下載、中間隔 0.5～1 秒），不會自己捲頁、點輪播或掃整個看板。
 - 「找原圖」連結只有你點了才會開；擴充不會自己去搜。你點了之後，瀏覽器會連到 SauceNAO／ascii2d／Google Lens，網址裡帶那張圖的 `i.pinimg.com` 網址。
-- 權限：`downloads`（存檔）、`storage`（記存過哪些）、`pinterest.com` 和 `i.pinimg.com` 的網站權限。
+- 權限：`downloads`（存檔）、`storage`（記存過哪些）、`pinterest.com` 和 `i.pinimg.com` 的網站權限，以及查新版用的 `api.github.com`。
 
 ## 已知問題與限制
 
@@ -67,8 +69,8 @@ Chrome 擴充（Manifest V3），不上架商店，用「載入未封裝項目�
 
 ```
 npm install        # 只裝 playwright-core
-npm run test:unit  # 純函式測試（不連網路）：70 項
-npm run test:e2e   # 無頭 Chrome 載入擴充，Pinterest 和 i.pinimg.com 指到本機假伺服器：72 項
+npm run test:unit  # 純函式測試（不連網路）：70 項＋查新版 17 項
+npm run test:e2e   # 無頭 Chrome 載入擴充，Pinterest、i.pinimg.com 和 api.github.com 指到本機假伺服器：84 項
 ```
 
 `test:e2e` 需要本機裝了 Chrome；下載存到暫存資料夾，不會碰你真實的下載資料夾。

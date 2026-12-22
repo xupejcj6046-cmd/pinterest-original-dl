@@ -35,11 +35,17 @@
   <button id="export" type="button">匯出原出處清單</button>
   <div class="muted">在 Pinterest備份 資料夾存「原出處清單.html」（縮圖畫廊，用瀏覽器開）和「原出處清單.csv」（Excel），每次匯出覆蓋同一個檔。目前 <b id="srcCount">0</b> 個 pin，<b id="srcHas">0</b> 個有原出處。</div>
 </section>
+<section id="updateBox">
+  <div id="updateNote" hidden></div>
+  <label><input type="checkbox" id="updateEnabled"> 每天查一次有沒有新版（會連 GitHub）</label>
+  <div class="muted"><span id="updateInfo"></span> <button id="updateNow" type="button">現在檢查</button></div>
+</section>
 <footer>
   <span id="msg" class="muted"></span>
   <button id="clear" type="button">清除已存紀錄</button>
 </footer>
 <script src="lib.js"></script>
+<script src="update.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>
